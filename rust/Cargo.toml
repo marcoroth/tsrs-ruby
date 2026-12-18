@@ -16,15 +16,15 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 # Pinned to one tsrs release, which .github/workflows/upstream.yml keeps current.
 [dependencies]
-tsrs_api = "=7.1.0-rc.4"
-tsrs_ast = "=7.1.0-rc.4"
-tsrs_compiler = "=7.1.0-rc.4"
-tsrs_contentmapper = "=7.1.0-rc.4"
-tsrs_core = "=7.1.0-rc.4"
-tsrs_execute = "=7.1.0-rc.4"
-tsrs_project = "=7.1.0-rc.4"
-tsrs_tsoptions = "=7.1.0-rc.4"
-tsrs_vfs = "=7.1.0-rc.4"
+tsrs_api = "=7.1.0-rc.5"
+tsrs_ast = "=7.1.0-rc.5"
+tsrs_compiler = "=7.1.0-rc.5"
+tsrs_contentmapper = "=7.1.0-rc.5"
+tsrs_core = "=7.1.0-rc.5"
+tsrs_execute = "=7.1.0-rc.5"
+tsrs_project = "=7.1.0-rc.5"
+tsrs_tsoptions = "=7.1.0-rc.5"
+tsrs_vfs = "=7.1.0-rc.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
