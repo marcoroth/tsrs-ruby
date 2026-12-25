@@ -109,7 +109,7 @@ fn diagnostics(
   created: &Value,
   project: &str,
 ) -> Result<(ExitStatus, Box<RawValue>), TsrsResult> {
-  let id = project_id(created, project)
+  let handle = project_handle(created, project)
     .ok_or_else(|| TsrsResult::error(TsrsErrorCode::Check, format!("no project was loaded from {project}")))?;
 
   let data = session
@@ -117,7 +117,7 @@ fn diagnostics(
     .map_err(|error| TsrsResult::error(TsrsErrorCode::Internal, error.to_string()))?;
 
   let program = data
-    .get_program(&tsrs_project::ID(id))
+    .get_program(tsrs_project::Handle(handle))
     .map_err(|error| TsrsResult::error(TsrsErrorCode::Check, error.to_string()))?;
 
   // As tsc collects them before emitting (tsrs_execute/src/tsc/emit.rs).
@@ -152,7 +152,7 @@ fn diagnostics(
 }
 
 // A snapshot also holds the projects this one references.
-fn project_id(created: &Value, project: &str) -> Option<String> {
+fn project_handle(created: &Value, project: &str) -> Option<u64> {
   let Value::Array(projects) = field(created, "projects")? else {
     return None;
   };
@@ -161,8 +161,8 @@ fn project_id(created: &Value, project: &str) -> Option<String> {
     .iter()
     .find(|candidate| matches!(field(candidate, "configFileName"), Some(Value::String(name)) if name == project))
     .or_else(|| projects.first())
-    .and_then(|candidate| match field(candidate, "id") {
-      Some(Value::String(id)) => Some(id.clone()),
+    .and_then(|candidate| match field(candidate, "handle") {
+      Some(Value::Number(handle)) => Some(*handle as u64),
       _ => None,
     })
 }

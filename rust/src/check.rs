@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::value::RawValue;
 use tsrs_ast::Diagnostic;
+use tsrs_core::context::Context;
 use tsrs_core::{tspath, P};
 use tsrs_execute::tsc::{ReadWriteCloser, System};
 use tsrs_vfs::{bundled, osvfs, FS};
@@ -107,7 +108,7 @@ pub fn check(request_json: String) -> TsrsResult {
     start: Instant::now(),
   }));
 
-  let result = tsrs_execute::execute::command_line(sys, request.args);
+  let result = tsrs_execute::execute::command_line(&Context::background(), sys, request.args);
 
   let diagnostics = std::mem::take(&mut *collected.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
   let output = std::mem::take(&mut *sys.output.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
