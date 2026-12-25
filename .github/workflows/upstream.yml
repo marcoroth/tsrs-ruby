@@ -81,7 +81,7 @@ jobs:
             gh api "repos/${UPSTREAM_REPOSITORY}/contents/$1?ref=v${upstream_version}" --jq '.content' | base64 -d
           }
 
-          typescript_version=$(upstream_file Cargo.toml | awk '/^\[workspace.metadata.typescript\]/{p=1} p && /^nightly = /{gsub(/nightly = |"/, ""); print; exit}')
+          typescript_version=$(upstream_file Cargo.toml | awk '/^\[workspace.metadata.typescript\]/{p=1} p && /^nightly = /{gsub(/nightly = |"/, ""); print; p=0}')
           rust_version=$(upstream_file rust-toolchain.toml | sed -n -E 's/^channel = "(.*)"$/\1/p')
 
           if [[ -z "${typescript_version}" || -z "${rust_version}" ]]; then
@@ -94,15 +94,17 @@ jobs:
 
           # A re-release such as 7.1.0.1 still packages the same tsrs, so it is kept rather than
           # replaced by the release it was cut from.
+          release_pattern="^${release_gem_version//./\\.}(\.[0-9]+)?$"
+
           if [[ -n "${INPUT_GEM_VERSION}" ]]; then
             gem_version="${INPUT_GEM_VERSION}"
-          elif [[ "${current_gem_version}" == "${release_gem_version}" || "${current_gem_version}" == "${release_gem_version}".* ]]; then
+          elif [[ "${current_gem_version}" =~ ${release_pattern} ]]; then
             gem_version="${current_gem_version}"
           else
             gem_version="${release_gem_version}"
           fi
 
-          if [[ "${gem_version}" != "${release_gem_version}" && ! "${gem_version}" =~ ^${release_gem_version//./\\.}\.[0-9]+$ ]]; then
+          if [[ ! "${gem_version}" =~ ${release_pattern} ]]; then
             echo "::error::gem version ${gem_version} is not ${release_gem_version} or a re-release of it like ${release_gem_version}.1"
             exit 1
           fi
