@@ -5,7 +5,6 @@ require "rake/testtask"
 
 begin
   require "rake/extensiontask"
-  require "rb_sys"
 
   PLATFORMS = [
     "aarch64-linux-gnu",
@@ -16,15 +15,6 @@ begin
     "x86_64-linux-musl"
   ].freeze
 
-  RB_SYS_PLATFORM_MAP = {
-    "aarch64-linux-gnu" => "aarch64-linux",
-    "aarch64-linux-musl" => "aarch64-linux-musl",
-    "arm64-darwin" => "arm64-darwin",
-    "x86_64-darwin" => "x86_64-darwin",
-    "x86_64-linux-gnu" => "x86_64-linux",
-    "x86_64-linux-musl" => "x86_64-linux-musl",
-  }.freeze
-
   RUST_TARGETS = {
     "aarch64-linux-gnu" => "aarch64-unknown-linux-gnu",
     "aarch64-linux-musl" => "aarch64-unknown-linux-musl",
@@ -33,6 +23,23 @@ begin
     "x86_64-linux-gnu" => "x86_64-unknown-linux-gnu",
     "x86_64-linux-musl" => "x86_64-unknown-linux-musl",
   }.freeze
+
+  # The cross toolchains in the rake-compiler-dock images, per platform: [cc, c++, ar, linker].
+  CROSS_TOOLCHAINS = {
+    "aarch64-linux-gnu" => ["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-g++", "aarch64-linux-gnu-ar", "aarch64-linux-gnu-gcc"],
+    "aarch64-linux-musl" => ["aarch64-linux-musl-gcc", "aarch64-linux-musl-g++", "aarch64-linux-musl-ar", "aarch64-linux-musl-gcc"],
+    "arm64-darwin" => ["aarch64-apple-darwin-cc", "aarch64-apple-darwin-c++", "aarch64-apple-darwin-ar", "aarch64-apple-darwin-clang"],
+    "x86_64-darwin" => ["x86_64-apple-darwin-clang", "x86_64-apple-darwin-clang++", "x86_64-apple-darwin-ar", "x86_64-apple-darwin-clang"],
+    "x86_64-linux-gnu" => ["x86_64-linux-gnu-gcc", "x86_64-linux-gnu-g++", "x86_64-linux-gnu-ar", "x86_64-linux-gnu-gcc"],
+    "x86_64-linux-musl" => ["x86_64-unknown-linux-musl-gcc", "x86_64-unknown-linux-musl-g++", "x86_64-unknown-linux-musl-ar", "x86_64-unknown-linux-musl-gcc"],
+  }.freeze
+
+  # The Ruby the rake-compiler-dock images run natively. RakeCompilerDock.sh sets it as RBENV_VERSION, so rbenv
+  # in the container does not pick up .ruby-version, which names a Ruby the images do not have.
+  RCD_NATIVE_RUBY = "4.1.0"
+
+  # The Rust toolchain tsrs needs, as pinned in rust/rust-toolchain.toml.
+  RUST_TOOLCHAIN = File.read(File.expand_path("rust/rust-toolchain.toml", __dir__))[/^channel = "(.+)"$/, 1]
 
   Rake::ExtensionTask.new do |ext|
     ext.name = "tsrs"
@@ -73,26 +80,34 @@ begin
 
       desc "Build the native gem for #{platform}"
       task platform => "prepare" do
-        rb_sys_platform = RB_SYS_PLATFORM_MAP.fetch(platform)
         rust_target = RUST_TARGETS.fetch(platform)
+        cc, cxx, ar, linker = CROSS_TOOLCHAINS.fetch(platform)
+        target_env = rust_target.tr("-", "_")
 
-        linker_env = case rust_target
-                     when /aarch64.*linux.*gnu/
-                       "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
-                     when /aarch64.*linux.*musl/
-                       "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-musl-gcc"
-                     else
-                       ""
-                     end
+        cross_env = [
+          "CC_#{target_env}=#{cc}",
+          "CXX_#{target_env}=#{cxx}",
+          "AR_#{target_env}=#{ar}",
+          "CARGO_TARGET_#{target_env.upcase}_LINKER=#{linker}"
+        ]
 
+        cross_env << "CARGO_TARGET_#{target_env.upcase}_RUSTFLAGS='-C target-feature=-crt-static'" if rust_target.end_with?("-musl")
+
+        # The rake-compiler-dock images ship rake and rake-compiler but no Rust, so rustup is installed in the
+        # container with the pinned toolchain as its default. ext/tsrs/extconf.rb calls cargo from the build
+        # directory, outside rust/, where rust/rust-toolchain.toml does not apply. Bundler is not used in the
+        # container, since the host bundle was resolved for a different Ruby.
         RakeCompilerDock.sh(
-          "(cd rust && rustup target add #{rust_target}) 2>/dev/null; " \
-          "export #{linker_env}; " \
-          "cd rust && cargo build --release --locked --target #{rust_target} && cd .. && " \
-          "export RCD_PLATFORM=#{platform} && " \
-          "bundle --local && rake native:#{platform} gem RUBY_CC_VERSION='#{ENV.fetch("RUBY_CC_VERSION", nil)}'",
+          "set -e; " \
+          "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | " \
+          "sh -s -- -y --no-modify-path --profile minimal --default-toolchain #{RUST_TOOLCHAIN} --target #{rust_target}; " \
+          ". \"$HOME/.cargo/env\"; " \
+          "export #{cross_env.join(" ")}; " \
+          "(cd rust && cargo build --release --locked --target #{rust_target}); " \
+          "export RCD_PLATFORM=#{platform}; " \
+          "rake native:#{platform} gem RUBY_CC_VERSION='#{ENV.fetch("RUBY_CC_VERSION", nil)}'",
           platform: platform,
-          image: "rbsys/#{rb_sys_platform}:#{RbSys::VERSION}"
+          ruby: RCD_NATIVE_RUBY
         )
       end
     end
