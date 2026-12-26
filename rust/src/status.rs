@@ -16,6 +16,7 @@ impl From<ExitStatus> for Status {
       ExitStatus::InvalidProjectOutputsSkipped => "invalid_project_outputs_skipped",
       ExitStatus::ProjectReferenceCycleOutputsSkipped => "project_reference_cycle_outputs_skipped",
       ExitStatus::NotImplemented => "not_implemented",
+      ExitStatus::Cancelled => "cancelled",
     };
 
     Status {
