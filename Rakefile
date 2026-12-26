@@ -36,7 +36,7 @@ begin
 
   # The Ruby the rake-compiler-dock images run natively. RakeCompilerDock.sh sets it as RBENV_VERSION, so rbenv
   # in the container does not pick up .ruby-version, which names a Ruby the images do not have.
-  RCD_NATIVE_RUBY = "4.1.0-preview2"
+  RCD_NATIVE_RUBY = "4.1.0"
 
   # The Rust toolchain tsrs needs, as pinned in rust/rust-toolchain.toml.
   RUST_TOOLCHAIN = File.read(File.expand_path("rust/rust-toolchain.toml", __dir__))[/^channel = "(.+)"$/, 1]
