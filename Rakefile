@@ -38,6 +38,9 @@ begin
   # in the container does not pick up .ruby-version, which names a Ruby the images do not have.
   RCD_NATIVE_RUBY = "4.1.0-preview2"
 
+  # The Rust toolchain tsrs needs, as pinned in rust/rust-toolchain.toml.
+  RUST_TOOLCHAIN = File.read(File.expand_path("rust/rust-toolchain.toml", __dir__))[/^channel = "(.+)"$/, 1]
+
   Rake::ExtensionTask.new do |ext|
     ext.name = "tsrs"
     ext.source_pattern = "*.{c,h}"
@@ -91,17 +94,16 @@ begin
         cross_env << "CARGO_TARGET_#{target_env.upcase}_RUSTFLAGS='-C target-feature=-crt-static'" if rust_target.end_with?("-musl")
 
         # The rake-compiler-dock images ship rake and rake-compiler but no Rust, so rustup is installed in the
-        # container and the toolchain comes from rust/rust-toolchain.toml. Bundler is not used in the container,
-        # since the host bundle was resolved for a different Ruby.
+        # container with the pinned toolchain as its default. ext/tsrs/extconf.rb calls cargo from the build
+        # directory, outside rust/, where rust/rust-toolchain.toml does not apply. Bundler is not used in the
+        # container, since the host bundle was resolved for a different Ruby.
         RakeCompilerDock.sh(
           "set -e; " \
-          "if ! command -v rustup > /dev/null; then " \
-          "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none; " \
+          "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | " \
+          "sh -s -- -y --no-modify-path --profile minimal --default-toolchain #{RUST_TOOLCHAIN} --target #{rust_target}; " \
           ". \"$HOME/.cargo/env\"; " \
-          "fi; " \
           "export #{cross_env.join(" ")}; " \
-          "(cd rust && rustup toolchain install && rustup target add #{rust_target} && " \
-          "cargo build --release --locked --target #{rust_target}); " \
+          "(cd rust && cargo build --release --locked --target #{rust_target}); " \
           "export RCD_PLATFORM=#{platform}; " \
           "rake native:#{platform} gem RUBY_CC_VERSION='#{ENV.fetch("RUBY_CC_VERSION", nil)}'",
           platform: platform,
