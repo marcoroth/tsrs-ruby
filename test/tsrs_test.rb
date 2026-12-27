@@ -4,7 +4,7 @@ require "test_helper"
 
 class TsrsTest < Minitest::Spec
   test "has a version number" do
-    assert_equal "7.1.0", Tsrs::VERSION
+    assert_equal "7.1.0.1", Tsrs::VERSION
   end
 
   test "the native library was built from the version the gem was" do
