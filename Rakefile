@@ -5,7 +5,6 @@ require "rake/testtask"
 
 begin
   require "rake/extensiontask"
-  require "rb_sys"
 
   PLATFORMS = [
     "aarch64-linux-gnu",
@@ -16,15 +15,6 @@ begin
     "x86_64-linux-musl"
   ].freeze
 
-  RB_SYS_PLATFORM_MAP = {
-    "aarch64-linux-gnu" => "aarch64-linux",
-    "aarch64-linux-musl" => "aarch64-linux-musl",
-    "arm64-darwin" => "arm64-darwin",
-    "x86_64-darwin" => "x86_64-darwin",
-    "x86_64-linux-gnu" => "x86_64-linux",
-    "x86_64-linux-musl" => "x86_64-linux-musl",
-  }.freeze
-
   RUST_TARGETS = {
     "aarch64-linux-gnu" => "aarch64-unknown-linux-gnu",
     "aarch64-linux-musl" => "aarch64-unknown-linux-musl",
@@ -33,6 +23,19 @@ begin
     "x86_64-linux-gnu" => "x86_64-unknown-linux-gnu",
     "x86_64-linux-musl" => "x86_64-unknown-linux-musl",
   }.freeze
+
+  CROSS_TOOLCHAINS = {
+    "aarch64-linux-gnu" => "aarch64-linux-gnu",
+    "aarch64-linux-musl" => "aarch64-linux-musl",
+    "arm64-darwin" => "aarch64-apple-darwin",
+    "x86_64-darwin" => "x86_64-apple-darwin",
+    "x86_64-linux-gnu" => "x86_64-linux-gnu",
+    "x86_64-linux-musl" => "x86_64-unknown-linux-musl",
+  }.freeze
+
+  RCD_NATIVE_RUBY = "4.1.0"
+
+  RUST_TOOLCHAIN = File.read(File.expand_path("rust/rust-toolchain.toml", __dir__))[/^channel = "(.+)"$/, 1]
 
   Rake::ExtensionTask.new do |ext|
     ext.name = "tsrs"
@@ -73,26 +76,32 @@ begin
 
       desc "Build the native gem for #{platform}"
       task platform => "prepare" do
-        rb_sys_platform = RB_SYS_PLATFORM_MAP.fetch(platform)
         rust_target = RUST_TARGETS.fetch(platform)
+        toolchain = CROSS_TOOLCHAINS.fetch(platform)
+        cc, cxx = platform.end_with?("darwin") ? ["clang", "clang++"] : ["gcc", "g++"]
+        target_env = rust_target.tr("-", "_")
 
-        linker_env = case rust_target
-                     when /aarch64.*linux.*gnu/
-                       "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
-                     when /aarch64.*linux.*musl/
-                       "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-musl-gcc"
-                     else
-                       ""
-                     end
+        cross_env = [
+          "CC_#{target_env}=#{toolchain}-#{cc}",
+          "CXX_#{target_env}=#{toolchain}-#{cxx}",
+          "AR_#{target_env}=#{toolchain}-ar",
+          "CARGO_TARGET_#{target_env.upcase}_LINKER=#{toolchain}-#{cc}"
+        ]
 
+        cross_env << "CARGO_TARGET_#{target_env.upcase}_RUSTFLAGS='-C target-feature=-crt-static'" if rust_target.end_with?("-musl")
+
+        # extconf.rb runs cargo outside rust/, so the pinned toolchain has to be the default one.
         RakeCompilerDock.sh(
-          "(cd rust && rustup target add #{rust_target}) 2>/dev/null; " \
-          "export #{linker_env}; " \
-          "cd rust && cargo build --release --locked --target #{rust_target} && cd .. && " \
-          "export RCD_PLATFORM=#{platform} && " \
-          "bundle --local && rake native:#{platform} gem RUBY_CC_VERSION='#{ENV.fetch("RUBY_CC_VERSION", nil)}'",
+          "set -e; " \
+          "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | " \
+          "sh -s -- -y --no-modify-path --profile minimal --default-toolchain #{RUST_TOOLCHAIN} --target #{rust_target}; " \
+          ". \"$HOME/.cargo/env\"; " \
+          "export #{cross_env.join(" ")}; " \
+          "(cd rust && cargo build --release --locked --target #{rust_target}); " \
+          "export RCD_PLATFORM=#{platform}; " \
+          "rake native:#{platform} gem RUBY_CC_VERSION='#{ENV.fetch("RUBY_CC_VERSION", nil)}'",
           platform: platform,
-          image: "rbsys/#{rb_sys_platform}:#{RbSys::VERSION}"
+          ruby: RCD_NATIVE_RUBY
         )
       end
     end
