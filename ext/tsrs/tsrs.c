@@ -77,6 +77,16 @@ static VALUE unwrap(struct TsrsResult result) {
   return value;
 }
 
+/*
+ * Returns a frozen copy-on-write view of the string, so that nobody can change its bytes while native
+ * code reads them without the GVL.
+ */
+static VALUE frozen_input(VALUE value) {
+  StringValue(value);
+
+  return rb_str_new_frozen(value);
+}
+
 static void *source_call_without_gvl(void *data) {
   struct source_call_arguments *arguments = (struct source_call_arguments *) data;
 
@@ -96,6 +106,9 @@ static void *options_call_without_gvl(void *data) {
 static VALUE source_call(tsrs_source_function function, VALUE source, VALUE options) {
   struct source_call_arguments arguments;
 
+  source = frozen_input(source);
+  options = frozen_input(options);
+
   arguments.function = function;
   arguments.source = StringValueCStr(source);
   arguments.options = StringValueCStr(options);
@@ -110,6 +123,8 @@ static VALUE source_call(tsrs_source_function function, VALUE source, VALUE opti
 
 static VALUE options_call(tsrs_options_function function, VALUE options) {
   struct options_call_arguments arguments;
+
+  options = frozen_input(options);
 
   arguments.function = function;
   arguments.options = StringValueCStr(options);
@@ -169,6 +184,8 @@ static VALUE rb_session_check(VALUE self, VALUE handle, VALUE options) {
   (void) self;
 
   struct session_call_arguments arguments;
+
+  options = frozen_input(options);
 
   arguments.options = StringValueCStr(options);
   arguments.session = tsrs_session_retain(session_of(handle));
